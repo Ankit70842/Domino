@@ -1,7 +1,7 @@
 # Domino
 - [x] Engine
 - [x] Scenarios
-- [ ] Editor
+- [x] Editor
 - [ ] Results
 - [ ] Save and share
 - [ ] Polish

@@ -1,1 +1,184 @@
-export {simulate} from "./engine.ts"
+import {simulate,type Scenario} from './engine.ts'
+import {scenarios,disclaimer} from './scenarios.ts'
+import {icon} from './icons.ts'
+import './style.css'
+
+const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
+const esc=(v:string)=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+function btn(id:string,label:string,symbol:string,visible=false){
+ return `<button id="${id}" aria-label="${label}" title="${label}">${icon(symbol)}${visible?`<span>${label}</span>`:''}</button>`
+}
+$('app').innerHTML=`<header><strong><i></i>Domino</strong><div class="spacer"></div><div id="extra"></div>${btn('add','Add node','plus',true)}${btn('connect','Link','link',true)}</header>
+<section id="stage"><div class="title"><button id="models"></button>${btn('info','Scenario details','info')}</div>
+<div id="viewport"><div id="board"></div></div>
+<div id="legend"><span>Positive</span><span>Negative</span></div>
+<div id="zoom">${btn('out','Zoom out','minus')}${btn('fit','Fit graph','fit')}${btn('in','Zoom in','plus')}</div>
+<div id="notice" role="status" hidden></div></section>
+<footer><div class="controls"><label class="target">${icon('bolt')} Shock<select id="target" aria-label="Shock target"></select></label>
+<label class="power"><input aria-label="Shock amount" id="amount" type="range" min="-100" max="100"><output id="percent"></output></label>
+${btn('reset','Reset playback','reset')}${btn('run','Run simulation','play',true)}</div><div id="timeline"></div></footer>
+<dialog id="modal" aria-labelledby="heading"></dialog>`
+const modal=$<HTMLDialogElement>('modal')
+const board=$('board'),view=$('viewport')
+let s=structuredClone(scenarios[0])
+let zoom=1,linking=false,source='',tick=-1,timer=0
+let frames:number[][]=[]
+const mobile=()=>view.clientWidth<720
+const pct=(n:number)=>`${(n>0?'+':'')+Number((100*n).toFixed(1))}%`
+const node=(id:string)=>s.nodes.find(n=>n.id===id) as Scenario['nodes'][number]
+const index=(id:string)=>s.nodes.findIndex(n=>n.id===id)
+function options(id:string){return s.nodes.map(n=>`<option value="${n.id}" ${n.id===id?'selected':''}>${esc(n.label)}</option>`).join('')}
+function popup(title:string,content:string){
+ modal.innerHTML=`<div class="row"><h2 id="heading">${title}</h2>${btn('close','Close','close')}</div>${content}<p role="alert" id="error"></p>`
+ $('close').onclick=()=>modal.close()
+ modal.showModal()
+}
+function form(title:string,content:string,save:()=>void,remove?:()=>void){
+ popup(title,`<form id="form">${content}<div class="row">${remove?'<button type="button" id="delete">Delete</button>':''}<button class="primary">Save</button></div></form>`)
+ $('form').onsubmit=e=>{e.preventDefault();try{save();modal.close();reset()}catch(e){$('error').textContent=String(e)}}
+ if(remove)$('delete').onclick=()=>{remove();modal.close();reset()}
+}
+function edit(id?:string){
+ const n=id?node(id):null
+ if(!n&&s.nodes.length>=150)return popup('Node limit','Delete a node first.')
+ form(n?'Edit node':'Add node',`<label>Node name<input required pattern=".*\\S.*" maxlength="64" id="label" value="${esc(n?.label||'')}" autofocus></label>`,()=>{
+ const label=$<HTMLInputElement>('label').value.trim()
+ if(n)n.label=label
+ else{
+ let i=1
+ while(node(`n${i}`))i++
+ const x=s.nodes.length<3?50:10+((i-1)%5)*18,y=s.nodes.length<3?50:16+((i-1)%4)*20
+ s.nodes.push({id:`n${i}`,label,x,y,icon:'box'})
+ if(s.nodes.length===1)s.shock.target=`n${i}`
+ }
+ },n?()=>{
+ s.nodes.splice(index(n.id),1)
+ s.links=s.links.filter(l=>l.from!==n.id&&l.to!==n.id)
+ if(n.id===s.shock.target)s.shock.target=s.nodes[0]?.id||''
+ }:undefined)
+}
+function edge(from:string,to:string){
+ const l=s.links.find(e=>e.from===from&&e.to===to)
+ if(!l&&s.links.length>=600)return popup('Link limit','Delete a link first.')
+ const slider=(id:string,value:number,min:number,max:number,step:number)=>`<label>${id} <output>${value}</output><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`
+ form(l?'Edit link':'Add link',`<p>${esc(node(from).label)} → ${esc(node(to).label)}</p>${slider('Strength',l?.strength??.5,-1,1,.05)}${slider('Delay',l?.delay??0,0,8,1)}<small>Delay adds extra ticks. Zero reaches the next tick.</small>`,()=>{
+ const data={from,to,strength:$<HTMLInputElement>('Strength').valueAsNumber,delay:$<HTMLInputElement>('Delay').valueAsNumber}
+ if(l)Object.assign(l,data)
+ else s.links.push(data)
+ },l?()=>s.links.splice(s.links.indexOf(l),1):undefined)
+ for(const input of modal.querySelectorAll('input'))input.oninput=()=>{(input.previousElementSibling as HTMLElement).textContent=input.value}
+}
+function pos(n:Scenario['nodes'][number]){
+ const [x,y]=mobile()?[n.y,n.x]:[n.x,n.y]
+ const px=mobile()?65:96,py=mobile()?46:64
+ return [px+x*(board.clientWidth-2*px)/100,py+y*(board.clientHeight-2*py)/100]
+}
+function paths(){
+ let lines='',labels=''
+ s.links.forEach((l)=>{
+ const [x,y]=pos(node(l.from)),[u,v]=pos(node(l.to))
+ const dx=u-x,dy=v-y
+ const loop=l.from===l.to
+ const bend=s.links.some(r=>r.to===l.from&&r.from===l.to)?.18:0
+ const a=loop?x+90:x+(mobile()?0:dx*.48)-dy*bend
+ const b=loop?y-88:y+(mobile()?dy*.48:0)+dx*bend
+ const c=loop?x-90:u-(mobile()?0:dx*.48)-dy*bend
+ const d=loop?y-88:v-(mobile()?dy*.48:0)+dx*bend
+ const mx=(x+3*a+3*c+u)/8,my=(y+3*b+3*d+v)/8
+ const kind=l.strength<0?'negative':'positive'
+ lines+=`<path class="${kind}" d="M${x} ${y}C${a} ${b} ${c} ${d} ${u} ${v}"/>`
+ const angle=Math.atan2(dy+d-b,dx+c-a)*180/Math.PI
+ labels+=`<button class="edge ${kind}" aria-label="Edit link ${esc(node(l.from).label)} to ${esc(node(l.to).label)}" style="left:${mx}px;top:${my}px"><b>${l.strength>0?'+':''}${l.strength}</b><i style="transform:rotate(${angle}deg)">➤</i></button>`
+ })
+ $('wires').innerHTML=`<svg width="100%" height="100%">${lines}</svg>${labels}`
+ $('wires').querySelectorAll('button').forEach((el,i)=>{el.onclick=()=>{const l=s.links[i];edge(l.from,l.to)}})
+}
+const palette=['#ffda72','#a5ccff','#acedd8','#dbbcff','#ffb7a7','#bfe781']
+function draw(){
+ board.style.width=`${Math.max(mobile()?340:760,Math.min(view.clientWidth,1260))*zoom}px`
+ board.style.height=`${Math.max(mobile()?482:355,Math.min(view.clientHeight,720))*zoom}px`
+ board.innerHTML='<div id="wires"></div>'
+ if(!s.nodes.length)board.innerHTML+=btn('empty','Add your first node','plus',true)
+ if($('empty'))$('empty').onclick=()=>edit()
+ paths()
+ s.nodes.forEach((n,i)=>{
+ const el=document.createElement('button')
+ el.className=`node${s.shock.target===n.id?' selected':''}`
+ el.style.setProperty('--color',palette[i%6])
+ el.innerHTML=`<b>${icon(n.icon)}</b><span>${esc(n.label)}</span><output></output>`
+ el.title=n.label
+ board.append(el)
+ function place(){const [x,y]=pos(n);el.style.left=`${x}px`;el.style.top=`${y}px`}
+ place()
+ let drag=false
+ el.onpointerdown=e=>{
+ el.setPointerCapture(e.pointerId);drag=false
+ const [x,y]=pos(n)
+ el.onpointermove=m=>{
+ const dx=m.clientX-e.clientX,dy=m.clientY-e.clientY
+ if(!drag&&Math.hypot(dx,dy)<5)return
+ drag=true
+ const [ox,oy]=pos({...n,x:0,y:0})
+ const clip=(v:number)=>Math.min(100,Math.max(0,v))
+ const h=clip((x+dx-ox)*100/(board.clientWidth-2*ox)),k=clip((y+dy-oy)*100/(board.clientHeight-2*oy))
+ n.x=mobile()?k:h;n.y=mobile()?h:k;place();paths()
+ }
+ }
+ el.onlostpointercapture=()=>{el.onpointermove=null}
+ el.onclick=e=>{
+ if(drag&&e.detail)return
+ if(!linking)return edit(n.id)
+ if(!source){source=n.id;$('notice').textContent='Choose the affected node';el.classList.add('origin')}
+ else{edge(source,n.id);connect(false)}
+ }
+ })
+ paint()
+}
+function connect(active:boolean){
+ linking=active;source=''
+ document.querySelector('.origin')?.classList.remove('origin')
+ $('connect').setAttribute('aria-pressed',String(active))
+ $('notice').hidden=!active
+ $('notice').textContent='Choose the cause · Tap Link to cancel'
+}
+function paint(){
+ board.querySelectorAll('.node output').forEach((o,i)=>{o.textContent=tick<0?'':pct(frames[tick][i])})
+}
+function pause(){
+ clearInterval(timer);timer=0
+ $('run').innerHTML=`${icon('play')}<span>Run simulation</span>`
+ $('run').setAttribute('aria-label','Run simulation')
+}
+function reset(){
+ pause();tick=-1;connect(false)
+ $('models').innerHTML=`${icon('layers')}<span>${esc(s.title)}</span>${icon('down')}`
+ $('target').innerHTML=options(s.shock.target)
+ $<HTMLInputElement>('amount').value=String(s.shock.amount*100)
+ $('percent').textContent=pct(s.shock.amount)
+ for(const id of ['run','connect','target','amount'])($ (id) as HTMLButtonElement).disabled=!s.nodes.length
+ draw()
+}
+$('run').onclick=()=>{
+ if(timer)return pause()
+ if(tick<0||tick===24){frames=simulate(s);tick=0;paint()}
+ $('run').innerHTML=`${icon('pause')}<span>Pause</span>`
+ $('run').setAttribute('aria-label','Pause')
+ timer=window.setInterval(()=>{tick++;paint();if(tick===24)pause()},500)
+}
+$('models').onclick=()=>{
+ popup('Scenarios',`<small>${disclaimer}</small>${scenarios.map((m,i)=>`<button class="choice" id="m${i}"><b>${esc(m.title)}</b>${esc(m.description)}</button>`).join('')}<button id="blank">+ Blank scenario</button>`)
+ function load(model:Scenario){s=structuredClone(model);zoom=1;modal.close();reset()}
+ scenarios.forEach((m,i)=>{$(`m${i}`).onclick=()=>load(m)})
+ $('blank').onclick=()=>load({title:'Untitled',description:'',nodes:[],links:[],shock:{target:'',amount:.6}})
+}
+$('info').onclick=()=>form('Scenario details',`<small>${disclaimer}</small><label>Title<input required pattern=".*\\S.*" maxlength="120" id="title" value="${esc(s.title)}"></label><label>Description<textarea id="desc" maxlength="2000">${esc(s.description)}</textarea></label>`,()=>{s.title=$<HTMLInputElement>('title').value.trim();s.description=$<HTMLTextAreaElement>('desc').value})
+$('add').onclick=()=>edit()
+$('connect').onclick=()=>connect(!linking)
+$('reset').onclick=reset
+$('target').onchange=()=>{s.shock.target=$<HTMLSelectElement>('target').value;reset()}
+$('amount').oninput=()=>{s.shock.amount=$<HTMLInputElement>('amount').valueAsNumber/100;reset()}
+$('in').onclick=()=>{zoom=Math.min(3,zoom+.25);draw()}
+$('out').onclick=()=>{zoom=Math.max(1,zoom-.25);draw()}
+$('fit').onclick=()=>{zoom=1;draw()}
+new ResizeObserver(draw).observe(view)
+reset()
