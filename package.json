@@ -1,0 +1,22 @@
+{
+	"name": "domino",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint": "biome lint src tests scripts e2e vite.config.ts",
+		"typecheck": "tsc --noEmit",
+		"test": "node --test --test-isolation=none tests/*.test.ts",
+		"build": "vite build",
+		"preview": "vite preview",
+		"dev": "vite",
+		"postbuild": "node scripts/offline.mjs",
+		"e2e": "node e2e/ui.mjs"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.11",
+		"@types/node": "^24.19.5",
+		"playwright": "^1.66.0",
+		"typescript": "^5.9.3",
+		"vite": "^7.3.8"
+	}
+}

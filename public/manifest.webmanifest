@@ -1,0 +1,14 @@
+{
+  "name": "Domino",
+  "short_name": "Domino",
+  "description": "Build and play chain reactions offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#c5fa65",
+  "background_color": "#10120e",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
