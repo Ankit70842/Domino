@@ -3,3 +3,4 @@
 - Scenarios — Use a heatwave as the fifth example to show infrastructure effects.
 - Editor — Transpose normalized coordinates on phones to keep the whole graph readable.
 - Results — Compare the latest two run snapshots by peak absolute change for quick experiments.
+- Save and share — Store a single active model and encode snapshots in URL fragments so Pages can serve the same static shell.

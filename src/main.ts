@@ -1,6 +1,7 @@
 import {simulate,type Scenario} from './engine.ts'
 import {scenarios,disclaimer} from './scenarios.ts'
 import {icon} from './icons.ts'
+import {parse,shareUrl,shared} from './storage.ts'
 import './style.css'
 import './results.css'
 import {results,type Run} from './results.ts'
@@ -11,7 +12,7 @@ const esc=(v:string)=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAl
 function btn(id:string,label:string,symbol:string,visible=false){
  return `<button id="${id}" aria-label="${label}" title="${label}">${icon(symbol)}${visible?`<span>${label}</span>`:''}</button>`
 }
-$('app').innerHTML=`<header><strong><i></i>Domino</strong><div class="spacer"></div><div id="extra"></div>${btn('add','Add node','plus',true)}${btn('connect','Link','link',true)}</header>
+$('app').innerHTML=`<header><strong><i></i>Domino</strong><div class="spacer"></div><div id="extra">${btn('share','Share','share',true)}</div>${btn('add','Add node','plus',true)}${btn('connect','Link','link',true)}</header>
 <section id="stage"><div class="title"><button id="models"></button>${btn('info','Scenario details','info')}</div>
 <div id="viewport"><div id="board"></div></div>
 <div id="legend"><span>Positive</span><span>Negative</span></div>
@@ -127,7 +128,7 @@ function draw(){
  n.x=mobile()?k:h;n.y=mobile()?h:k;place();paths()
  }
  }
- el.onlostpointercapture=()=>{el.onpointermove=null}
+ el.onlostpointercapture=()=>{el.onpointermove=null;if(drag)persist()}
  el.onclick=e=>{
  if(drag&&e.detail)return
  if(!linking)return edit(n.id)
@@ -176,7 +177,7 @@ function pause(){
  $('run').setAttribute('aria-label','Run simulation')
 }
 function reset(){
- pause();tick=-1;connect(false)
+ persist();pause();tick=-1;connect(false)
  $('models').innerHTML=`${icon('layers')}<span>${esc(s.title)}</span>${icon('down')}`
  $('target').innerHTML=options(s.shock.target)
  $<HTMLInputElement>('amount').value=String(s.shock.amount*100)
@@ -207,4 +208,59 @@ $('in').onclick=()=>{zoom=Math.min(3,zoom+.25);draw()}
 $('out').onclick=()=>{zoom=Math.max(1,zoom-.25);draw()}
 $('fit').onclick=()=>{zoom=1;draw()}
 new ResizeObserver(draw).observe(view)
+
+const key='domino-v1'
+function warning(text:string){
+ $('notice').textContent=text
+ $('notice').hidden=false
+}
+function persist(){
+ try{
+ if(s.nodes.length)localStorage.setItem(key,JSON.stringify(s))
+ else localStorage.removeItem(key)
+ }catch{setTimeout(()=>warning('Autosave unavailable · Export a copy'),0)}
+}
+function loadShared(){
+ if(!location.hash.startsWith('#model='))return
+ try{
+ const model=shared(location.hash)
+ s=model;zoom=1;reset()
+ }catch{warning('Invalid share link · Kept your model')}
+ history.replaceState(null,'',location.pathname+location.search)
+}
+window.addEventListener('hashchange',loadShared)
+$('share').onclick=()=>{
+ const disabled=s.nodes.length?'':'disabled'
+ popup('Save & share',`<p>Share a snapshot of this model, including the shock.</p>
+ <button class="primary" id="copy" ${disabled}>Copy link</button>
+ <textarea id="url" readonly hidden aria-label="Share URL"></textarea>
+ <button class="choice" id="export" ${disabled}>Export JSON</button>
+ <label>Import JSON<input type="file" accept=".json,application/json" id="import"></label>
+ <p><small>Opening a link, importing or choosing another scenario replaces your local model. Export first to keep a copy.</small></p>`)
+ $('copy').onclick=async()=>{
+ const url=shareUrl(s,location.href)
+ try{await navigator.clipboard.writeText(url);$('copy').textContent='Copied!'}
+ catch{const field=$<HTMLTextAreaElement>('url');field.hidden=false;field.value=url;field.select()}
+ }
+ $('export').onclick=()=>{
+ const a=document.createElement('a')
+ a.download='domino.json'
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(s,null,2)],{type:'application/json'}))
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ }
+ const input=$<HTMLInputElement>('import')
+ input.onchange=async()=>{
+ const file=input.files?.[0]
+ if(!file)return
+ try{
+ if(file.size>500000)throw Error('File too large')
+ s=parse(await file.text());zoom=1;modal.close();reset()
+ }catch(e){$('error').textContent=`Could not import. ${String(e)}`;input.value=''}
+ }
+}
+try{
+ const raw=localStorage.getItem(key)
+ if(raw)s=parse(raw)
+}catch{setTimeout(()=>warning('Cannot restore model · Using example'),0)}
 reset()
+loadShared()
