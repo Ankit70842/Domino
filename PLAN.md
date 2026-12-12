@@ -1,6 +1,6 @@
 # Domino
 - [x] Engine
-- [ ] Scenarios
+- [x] Scenarios
 - [ ] Editor
 - [ ] Results
 - [ ] Save and share
