@@ -5,13 +5,14 @@ Vite, strict TypeScript, plain CSS, Node 24. Run npm ci then npm run dev.
 - Editor — src/main.ts owns state, pointer events and SVG wires. Native dialogs edit models. CSS uses explicit component overrides.
 - Results — src/results.ts draws canvas charts and rankings. Scrubber reads cached engine frames. Wires light for contributions above 0.001.
 - Save and share — src/storage.ts validates JSON and share payloads. Autosave on changes and drag completion.
+- Polish — scripts/offline.mjs versions the production shell. Empty drafts restore locally. e2e/ui.mjs passed under /Domino/ at 380 and 1360 px including offline reload. 100-node starts through two animation frames took 153 and 218 ms respectively in headless Chromium.
 ## Completed and remaining
 - [x] Engine
 - [x] Scenarios
 - [x] Editor
 - [x] Results
 - [x] Save and share
-- [ ] Polish
+- [x] Polish
 - [ ] Delivery
 ## Known limitations
-Blank canvases reset to the example on reload. Long links can exceed messaging limits, use JSON.
+Crowded graphs need zoom and repositioning. Physical phone installation remains unverified.

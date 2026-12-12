@@ -4,5 +4,5 @@
 - [x] Editor
 - [x] Results
 - [x] Save and share
-- [ ] Polish
+- [x] Polish
 - [ ] Delivery
