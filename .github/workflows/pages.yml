@@ -1,0 +1,45 @@
+name: Verify and deploy Domino
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Exercise production build at a project subpath
+        run: |
+          mkdir -p /tmp/pages/Domino
+          cp -R dist/. /tmp/pages/Domino/
+          python3 -m http.server 5191 --bind 127.0.0.1 --directory /tmp/pages &
+          trap 'kill $!' EXIT
+          curl --retry 5 --retry-connrefused --fail --silent http://127.0.0.1:5191/Domino/ >/dev/null
+          npm run e2e -- http://127.0.0.1:5191/Domino/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        with:
+          path: dist
+  deploy:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    concurrency: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: pages

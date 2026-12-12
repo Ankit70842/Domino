@@ -5,4 +5,4 @@
 - [x] Results
 - [x] Save and share
 - [x] Polish
-- [ ] Delivery
+- [x] Delivery
