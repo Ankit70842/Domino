@@ -2,6 +2,9 @@ import {simulate,type Scenario} from './engine.ts'
 import {scenarios,disclaimer} from './scenarios.ts'
 import {icon} from './icons.ts'
 import './style.css'
+import './results.css'
+import {results,type Run} from './results.ts'
+let current:Run|undefined,previous:Run|undefined
 
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const esc=(v:string)=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
@@ -16,7 +19,7 @@ $('app').innerHTML=`<header><strong><i></i>Domino</strong><div class="spacer"></
 <div id="notice" role="status" hidden></div></section>
 <footer><div class="controls"><label class="target">${icon('bolt')} Shock<select id="target" aria-label="Shock target"></select></label>
 <label class="power"><input aria-label="Shock amount" id="amount" type="range" min="-100" max="100"><output id="percent"></output></label>
-${btn('reset','Reset playback','reset')}${btn('run','Run simulation','play',true)}</div><div id="timeline"></div></footer>
+${btn('reset','Reset playback','reset')}${btn('run','Run simulation','play',true)}</div><div id="timeline" hidden><span id="time"></span><input type="range" min="0" max="24" aria-label="Simulation tick" id="scrub">${btn('results','Results','bars',true)}</div></footer>
 <dialog id="modal" aria-labelledby="heading"></dialog>`
 const modal=$<HTMLDialogElement>('modal')
 const board=$('board'),view=$('viewport')
@@ -141,7 +144,30 @@ function connect(active:boolean){
  $('notice').hidden=!active
  $('notice').textContent='Choose the cause · Tap Link to cancel'
 }
+const scrub=$<HTMLInputElement>('scrub')
+scrub.oninput=()=>{pause();tick=scrub.valueAsNumber;paint()}
+$('results').onclick=()=>{
+ if(!current)return
+ pause()
+ popup('Run results','<div id="report"></div>')
+ results($('report'),current,previous)
+}
 function paint(){
+ $('timeline').hidden=tick<0
+ scrub.value=String(tick)
+ $('time').textContent=`Tick ${tick}/24`
+ const nodes=board.querySelectorAll('.node')
+ const indexById=new Map(s.nodes.map((n,i)=>[n.id,i]))
+ board.querySelectorAll('#wires path').forEach((path,i)=>{
+ const link=s.links[i]
+ const value=frames[tick-1-link.delay]?.[Number(indexById.get(link.from))]??0
+ path.classList.toggle('lit',tick>0&&Math.abs(value*link.strength)>.001)
+ })
+ nodes.forEach((el,i)=>{
+ const value=frames[tick]?.[i]??0
+ el.classList.toggle('hit',Math.abs(value)>.001)
+ el.classList.toggle('fall',value<0)
+ })
  board.querySelectorAll('.node output').forEach((o,i)=>{o.textContent=tick<0?'':pct(frames[tick][i])})
 }
 function pause(){
@@ -160,7 +186,7 @@ function reset(){
 }
 $('run').onclick=()=>{
  if(timer)return pause()
- if(tick<0||tick===24){frames=simulate(s);tick=0;paint()}
+ if(tick<0||tick===24){frames=simulate(s);previous=current;current={s:structuredClone(s),frames};tick=0;paint()}
  $('run').innerHTML=`${icon('pause')}<span>Pause</span>`
  $('run').setAttribute('aria-label','Pause')
  timer=window.setInterval(()=>{tick++;paint();if(tick===24)pause()},500)
